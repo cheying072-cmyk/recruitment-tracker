@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>招聘进展看板</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #f5f5f5; color: #333; min-height: 100vh; }
+
+  /* Header */
+  .header { background: #fff; border-bottom: 1px solid #eee; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  .header h1 { font-size: 20px; font-weight: 700; color: #FF2442; display: flex; align-items: center; gap: 8px; }
+  .header h1 span { font-size: 22px; }
+  .btn-add { background: #FF2442; color: #fff; border: none; padding: 8px 20px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+  .btn-add:hover { background: #e01f3a; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,36,66,0.3); }
+
+  /* Stats */
+  .stats-bar { background: #fff; padding: 16px 24px; border-bottom: 1px solid #eee; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .stat-item { display: flex; flex-direction: column; align-items: center; }
+  .stat-num { font-size: 24px; font-weight: 700; color: #333; }
+  .stat-num.danger { color: #FF2442; }
+  .stat-label { font-size: 11px; color: #999; margin-top: 2px; }
+  .stat-divider { width: 1px; height: 36px; background: #eee; }
+
+  /* Filters */
+  .filters { background: #fff; padding: 12px 24px; border-bottom: 1px solid #eee; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .filter-label { font-size: 13px; color: #666; font-weight: 500; }
+  select, input[type="text"] { border: 1px solid #e0e0e0; border-radius: 6px; padding: 6px 12px; font-size: 13px; color: #333; background: #fff; outline: none; transition: border-color 0.2s; }
+  select:focus, input[type="text"]:focus { border-color: #FF2442; }
+  .btn-clear-filter { background: none; border: 1px solid #ddd; color: #666; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+  .btn-clear-filter:hover { background: #f5f5f5; }
+
+  /* Board */
+  .board { display: flex; gap: 12px; padding: 20px 24px; overflow-x: auto; min-height: calc(100vh - 200px); }
+  .column { flex: 0 0 240px; background: #f0f0f0; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; }
+  .column-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding: 0 4px; }
+  .column-title { font-size: 13px; font-weight: 700; color: #555; }
+  .column-count { background: #ddd; color: #666; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 20px; }
+  .column.drag-over { background: #ffe0e5; }
+  .cards-container { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 60px; }
+
+  /* Cards */
+  .card { background: #fff; border-radius: 10px; padding: 12px; cursor: pointer; transition: all 0.2s; border: 1px solid #eee; position: relative; }
+  .card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.12); transform: translateY(-2px); }
+  .card.overdue { background: #FFF0F0; border-color: #ffccd4; border-left: 3px solid #FF2442; }
+  .card.dragging { opacity: 0.5; }
+  .card-name { font-size: 14px; font-weight: 700; color: #222; margin-bottom: 4px; }
+  .card-job { font-size: 12px; color: #666; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+  .tag { font-size: 10px; padding: 2px 7px; border-radius: 20px; font-weight: 500; }
+  .tag-direction { background: #fff3e0; color: #e65100; }
+  .tag-source { background: #e8f5e9; color: #2e7d32; }
+  .card-days { font-size: 11px; color: #999; margin-bottom: 8px; }
+  .card-days.danger { color: #FF2442; font-weight: 700; }
+  .card-days .warning-icon { margin-right: 3px; }
+  .card-actions { display: flex; gap: 6px; }
+  .btn-advance { flex: 1; background: #FF2442; color: #fff; border: none; padding: 5px 0; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+  .btn-advance:hover { background: #e01f3a; }
+  .btn-advance:disabled { background: #ccc; cursor: not-allowed; }
+  .btn-edit { background: none; border: 1px solid #e0e0e0; color: #666; padding: 5px 8px; border-radius: 6px; font-size: 11px; cursor: pointer; }
+  .btn-edit:hover { background: #f5f5f5; }
+
+  /* Modal */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 200; align-items: center; justify-content: center; }
+  .modal-overlay.active { display: flex; }
+  .modal { background: #fff; border-radius: 16px; padding: 28px; width: 480px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
+  .modal h2 { font-size: 18px; font-weight: 700; color: #222; margin-bottom: 20px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 13px; font-weight: 600; color: #555; margin-bottom: 6px; }
+  .form-group input, .form-group select, .form-group textarea { width: 100%; border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px 12px; font-size: 14px; color: #333; outline: none; transition: border-color 0.2s; font-family: inherit; }
+  .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color: #FF2442; }
+  .form-group textarea { min-height: 80px; resize: vertical; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+  .btn-save { flex: 1; background: #FF2442; color: #fff; border: none; padding: 11px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .btn-save:hover { background: #e01f3a; }
+  .btn-cancel { flex: 0 0 80px; background: none; border: 1px solid #e0e0e0; color: #666; padding: 11px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .btn-cancel:hover { background: #f5f5f5; }
+  .btn-delete { background: none; border: 1px solid #ffccd4; color: #FF2442; padding: 11px 16px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .btn-delete:hover { background: #FFF0F0; }
+
+  /* Empty state */
+  .empty-state { text-align: center; padding: 30px 10px; color: #bbb; font-size: 12px; }
+  .empty-state .emoji { font-size: 28px; margin-bottom: 8px; }
+
+  /* Overdue badge */
+  .overdue-badge { position: absolute; top: 10px; right: 10px; background: #FF2442; color: #fff; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 20px; }
+
+  /* Column colors */
+  .col-resume .column-count { background: #e3f2fd; color: #1565c0; }
+  .col-round1 .column-count { background: #f3e5f5; color: #6a1b9a; }
+  .col-round2 .column-count { background: #fff8e1; color: #e65100; }
+  .col-final .column-count { background: #fce4ec; color: #880e4f; }
+  .col-offer .column-count { background: #e8f5e9; color: #1b5e20; }
+  .col-hired .column-count { background: #e0f2f1; color: #004d40; }
+
+  @media (max-width: 768px) {
+    .board { padding: 12px; gap: 10px; }
+    .column { flex: 0 0 200px; }
+    .stats-bar { gap: 16px; }
+    .header h1 { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1><span>📋</span> 招聘进展看板</h1>
+  <button class="btn-add" onclick="openModal()">+ 添加候选人</button>
+</div>
+
+<div class="stats-bar" id="statsBar"></div>
+
+<div class="filters">
+  <span class="filter-label">筛选：</span>
+  <select id="filterDirection" onchange="renderBoard()">
+    <option value="">全部方向</option>
+    <option value="电商">电商</option>
+    <option value="商业化">商业化</option>
+    <option value="职能">职能</option>
+    <option value="分析">分析</option>
+    <option value="高阶">高阶</option>
+  </select>
+  <select id="filterSource" onchange="renderBoard()">
+    <option value="">全部来源</option>
+    <option value="Boss">Boss</option>
+    <option value="猎聘">猎聘</option>
+    <option value="人才库">人才库</option>
+    <option value="LinkedIn">LinkedIn</option>
+    <option value="内推">内推</option>
+  </select>
+  <input type="text" id="filterSearch" placeholder="搜索姓名..." oninput="renderBoard()" style="width:160px;">
+  <button class="btn-clear-filter" onclick="clearFilters()">清除筛选</button>
+</div>
+
+<div class="board" id="board"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modalOverlay" onclick="handleOverlayClick(event)">
+  <div class="modal">
+    <h2 id="modalTitle">添加候选人</h2>
+    <div class="form-row">
+      <div class="form-group">
+        <label>姓名 *</label>
+        <input type="text" id="fieldName" placeholder="候选人姓名">
+      </div>
+      <div class="form-group">
+        <label>岗位名称 *</label>
+        <input type="text" id="fieldJob" placeholder="岗位名称">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>岗位方向</label>
+        <select id="fieldDirection">
+          <option value="电商">电商</option>
+          <option value="商业化">商业化</option>
+          <option value="职能">职能</option>
+          <option value="分析">分析</option>
+          <option value="高阶">高阶</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>简历来源</label>
+        <select id="fieldSource">
+          <option value="Boss">Boss</option>
+          <option value="猎聘">猎聘</option>
+          <option value="人才库">人才库</option>
+          <option value="LinkedIn">LinkedIn</option>
+          <option value="内推">内推</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>汇报对象</label>
+        <input type="text" id="fieldReportTo" placeholder="汇报对象">
+      </div>
+      <div class="form-group">
+        <label>当前阶段</label>
+        <select id="fieldStage">
+          <option value="简历筛选通过">简历筛选通过</option>
+          <option value="一面">一面</option>
+          <option value="二面">二面</option>
+          <option value="终面">终面</option>
+          <option value="Offer">Offer</option>
+          <option value="入职">入职</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>进入当前阶段日期</label>
+      <input type="date" id="fieldStageDate">
+    </div>
+    <div class="form-group">
+      <label>备注</label>
+      <textarea id="fieldNotes" placeholder="备注信息..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeModal()">取消</button>
+      <button class="btn-delete" id="btnDelete" style="display:none" onclick="deleteCandidate()">删除</button>
+      <button class="btn-save" onclick="saveCandidate()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STAGES = ['简历筛选通过', '一面', '二面', '终面', 'Offer', '入职'];
+const OVERDUE_DAYS = 3;
+const STORAGE_KEY = 'recruitment_tracker_v1';
+
+let candidates = [];
+let editingId = null;
+
+// Sample data
+const sampleData = [
+  { id: 's1', name: '张明', job: '电商运营经理', direction: '电商', source: 'Boss', reportTo: '云阳', stage: '一面', stageDate: daysAgo(5), notes: '有天猫运营背景' },
+  { id: 's2', name: '李雪', job: '商业化产品经理', direction: '商业化', source: '猎聘', reportTo: '又思', stage: '二面', stageDate: daysAgo(1), notes: '前腾讯广告PM' },
+  { id: 's3', name: '王浩', job: '财务分析师', direction: '职能', source: '内推', reportTo: '存希', stage: 'Offer', stageDate: daysAgo(4), notes: '内推自候选人认识' },
+  { id: 's4', name: '陈思', job: '数据分析师', direction: '分析', source: 'LinkedIn', reportTo: '阿江', stage: '简历筛选通过', stageDate: daysAgo(2), notes: 'SQL和Python均熟练' },
+  { id: 's5', name: '刘芳', job: '战略总监', direction: '高阶', source: '人才库', reportTo: '乐和', stage: '终面', stageDate: daysAgo(6), notes: '麦肯锡背景，目标薪资较高' },
+];
+
+function daysAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().split('T')[0];
+}
+
+function today() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function getDaysInStage(stageDate) {
+  const start = new Date(stageDate);
+  const now = new Date();
+  return Math.floor((now - start) / (1000 * 60 * 60 * 24));
+}
+
+function genId() {
+  return 'c' + Date.now() + Math.random().toString(36).substr(2, 5);
+}
+
+function loadData() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (raw) {
+    candidates = JSON.parse(raw);
+  } else {
+    candidates = sampleData.map(c => ({ ...c }));
+    saveData();
+  }
+}
+
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(candidates));
+}
+
+function getFiltered() {
+  const dir = document.getElementById('filterDirection').value;
+  const src = document.getElementById('filterSource').value;
+  const q = document.getElementById('filterSearch').value.trim().toLowerCase();
+  return candidates.filter(c => {
+    if (dir && c.direction !== dir) return false;
+    if (src && c.source !== src) return false;
+    if (q && !c.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderStats() {
+  const all = candidates;
+  const overdue = all.filter(c => getDaysInStage(c.stageDate) > OVERDUE_DAYS && c.stage !== '入职');
+  let html = `
+    <div class="stat-item"><div class="stat-num">${all.length}</div><div class="stat-label">总候选人</div></div>
+    <div class="stat-divider"></div>
+  `;
+  STAGES.forEach(s => {
+    const count = all.filter(c => c.stage === s).length;
+    html += `<div class="stat-item"><div class="stat-num">${count}</div><div class="stat-label">${s}</div></div>`;
+  });
+  html += `
+    <div class="stat-divider"></div>
+    <div class="stat-item"><div class="stat-num danger">⚠️ ${overdue.length}</div><div class="stat-label">超时预警</div></div>
+  `;
+  document.getElementById('statsBar').innerHTML = html;
+}
+
+function renderBoard() {
+  const filtered = getFiltered();
+  const colClasses = ['col-resume', 'col-round1', 'col-round2', 'col-final', 'col-offer', 'col-hired'];
+  let html = '';
+  STAGES.forEach((stage, idx) => {
+    const stageCandidates = filtered.filter(c => c.stage === stage);
+    const colClass = colClasses[idx];
+    html += `
+      <div class="column ${colClass}" data-stage="${stage}" ondragover="handleDragOver(event)" ondrop="handleDrop(event, '${stage}')" ondragleave="handleDragLeave(event)">
+        <div class="column-header">
+          <span class="column-title">${stage}</span>
+          <span class="column-count">${stageCandidates.length}</span>
+        </div>
+        <div class="cards-container">
+    `;
+    if (stageCandidates.length === 0) {
+      html += `<div class="empty-state"><div class="emoji">📭</div>暂无候选人</div>`;
+    } else {
+      stageCandidates.forEach(c => {
+        const days = getDaysInStage(c.stageDate);
+        const isOverdue = days > OVERDUE_DAYS && stage !== '入职';
+        const isLast = stage === '入职';
+        html += `
+          <div class="card ${isOverdue ? 'overdue' : ''}" draggable="true" data-id="${c.id}"
+            ondragstart="handleDragStart(event, '${c.id}')"
+            onclick="openModal('${c.id}')">
+            ${isOverdue ? '<div class="overdue-badge">超时</div>' : ''}
+            <div class="card-name">${escHtml(c.name)}</div>
+            <div class="card-job">${escHtml(c.job)}</div>
+            <div class="card-tags">
+              <span class="tag tag-direction">${escHtml(c.direction)}</span>
+              <span class="tag tag-source">${escHtml(c.source)}</span>
+            </div>
+            <div class="card-days ${isOverdue ? 'danger' : ''}">
+              ${isOverdue ? '<span class="warning-icon">⚠️</span>' : '🕐 '}在此阶段 ${days} 天
+            </div>
+            <div class="card-actions" onclick="event.stopPropagation()">
+              <button class="btn-advance" ${isLast ? 'disabled' : ''} onclick="advanceStage('${c.id}')">
+                ${isLast ? '✓ 已入职' : '→ 下一阶段'}
+              </button>
+              <button class="btn-edit" onclick="openModal('${c.id}')">编辑</button>
+            </div>
+          </div>
+        `;
+      });
+    }
+    html += `</div></div>`;
+  });
+  document.getElementById('board').innerHTML = html;
+  renderStats();
+}
+
+function escHtml(str) {
+  return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function advanceStage(id) {
+  const c = candidates.find(x => x.id === id);
+  if (!c) return;
+  const idx = STAGES.indexOf(c.stage);
+  if (idx < STAGES.length - 1) {
+    c.stage = STAGES[idx + 1];
+    c.stageDate = today();
+    saveData();
+    renderBoard();
+  }
+}
+
+// Drag and drop
+let draggingId = null;
+function handleDragStart(e, id) {
+  draggingId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  setTimeout(() => { const el = document.querySelector(`[data-id="${id}"]`); if(el) el.classList.add('dragging'); }, 0);
+}
+function handleDragOver(e) {
+  e.preventDefault();
+  e.currentTarget.classList.add('drag-over');
+}
+function handleDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+function handleDrop(e, stage) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  if (draggingId) {
+    const c = candidates.find(x => x.id === draggingId);
+    if (c && c.stage !== stage) {
+      c.stage = stage;
+      c.stageDate = today();
+      saveData();
+      renderBoard();
+    }
+    draggingId = null;
+  }
+}
+
+// Modal
+function openModal(id) {
+  editingId = id || null;
+  const modal = document.getElementById('modalOverlay');
+  const btnDelete = document.getElementById('btnDelete');
+  document.getElementById('modalTitle').textContent = id ? '编辑候选人' : '添加候选人';
+  btnDelete.style.display = id ? 'block' : 'none';
+
+  if (id) {
+    const c = candidates.find(x => x.id === id);
+    if (c) {
+      document.getElementById('fieldName').value = c.name || '';
+      document.getElementById('fieldJob').value = c.job || '';
+      document.getElementById('fieldDirection').value = c.direction || '电商';
+      document.getElementById('fieldSource').value = c.source || 'Boss';
+      document.getElementById('fieldReportTo').value = c.reportTo || '';
+      document.getElementById('fieldStage').value = c.stage || '简历筛选通过';
+      document.getElementById('fieldStageDate').value = c.stageDate || today();
+      document.getElementById('fieldNotes').value = c.notes || '';
+    }
+  } else {
+    document.getElementById('fieldName').value = '';
+    document.getElementById('fieldJob').value = '';
+    document.getElementById('fieldDirection').value = '电商';
+    document.getElementById('fieldSource').value = 'Boss';
+    document.getElementById('fieldReportTo').value = '';
+    document.getElementById('fieldStage').value = '简历筛选通过';
+    document.getElementById('fieldStageDate').value = today();
+    document.getElementById('fieldNotes').value = '';
+  }
+  modal.classList.add('active');
+  document.getElementById('fieldName').focus();
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('active');
+  editingId = null;
+}
+
+function handleOverlayClick(e) {
+  if (e.target === document.getElementById('modalOverlay')) closeModal();
+}
+
+function saveCandidate() {
+  const name = document.getElementById('fieldName').value.trim();
+  const job = document.getElementById('fieldJob').value.trim();
+  if (!name) { alert('请填写姓名'); return; }
+  if (!job) { alert('请填写岗位名称'); return; }
+
+  const data = {
+    name,
+    job,
+    direction: document.getElementById('fieldDirection').value,
+    source: document.getElementById('fieldSource').value,
+    reportTo: document.getElementById('fieldReportTo').value.trim(),
+    stage: document.getElementById('fieldStage').value,
+    stageDate: document.getElementById('fieldStageDate').value || today(),
+    notes: document.getElementById('fieldNotes').value.trim(),
+  };
+
+  if (editingId) {
+    const idx = candidates.findIndex(x => x.id === editingId);
+    if (idx !== -1) candidates[idx] = { ...candidates[idx], ...data };
+  } else {
+    candidates.push({ id: genId(), ...data });
+  }
+
+  saveData();
+  closeModal();
+  renderBoard();
+}
+
+function deleteCandidate() {
+  if (!editingId) return;
+  if (!confirm('确认删除该候选人？')) return;
+  candidates = candidates.filter(x => x.id !== editingId);
+  saveData();
+  closeModal();
+  renderBoard();
+}
+
+function clearFilters() {
+  document.getElementById('filterDirection').value = '';
+  document.getElementById('filterSource').value = '';
+  document.getElementById('filterSearch').value = '';
+  renderBoard();
+}
+
+// Keyboard shortcut
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+
+// Init
+loadData();
+renderBoard();
+</script>
+</body>
+</html>
